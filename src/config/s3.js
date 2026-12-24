@@ -22,6 +22,9 @@ const s3Client = new S3Client({
     socketTimeout: 180000, // 上传大文件时适当调大
   }),
   maxAttempts: 3,
+  // RustFS does not accept the SDK's presigned CRC32 query parameter when
+  // the browser sends a raw PUT body. Only calculate checksums when required.
+  requestChecksumCalculation: "WHEN_REQUIRED",
 });
 
 // 新增：专门用于生成预签名链接的客户端
@@ -32,6 +35,7 @@ const publicS3Client = new S3Client({
   region: config.s3.region,
   credentials: config.s3.credentials,
   forcePathStyle: true,
+  requestChecksumCalculation: "WHEN_REQUIRED",
 });
 
 module.exports = {
