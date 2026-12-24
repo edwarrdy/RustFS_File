@@ -44,7 +44,7 @@ function fixture(readObject = file => Readable.from([`contents:${file.Key}`])) {
       publicS3Client: {},
       s3Client: {
         async send(command, options) {
-          if (command.constructor.name === "CreateBucketCommand") return {};
+          if (["CreateBucketCommand", "PutBucketCorsCommand"].includes(command.constructor.name)) return {};
           requests.push({ ...command.input, type: command.constructor.name, signal: options?.abortSignal });
           return { Body: await readObject(command.input, options?.abortSignal) };
         },

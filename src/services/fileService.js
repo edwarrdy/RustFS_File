@@ -7,6 +7,7 @@ const {
   DeleteObjectCommand,
   DeleteObjectsCommand,
   CreateBucketCommand,
+  PutBucketCorsCommand,
 } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const crypto = require("crypto");
@@ -132,6 +133,23 @@ class FileService {
       if (!["BucketAlreadyOwnedByYou", "BucketAlreadyExists"].includes(error.name)) {
         console.error(`[Storage Init Error] 无法初始化存储桶 ${BUCKET_NAME}:`, error);
       }
+    }
+
+    try {
+      await s3Client.send(new PutBucketCorsCommand({
+        Bucket: BUCKET_NAME,
+        CORSConfiguration: {
+          CORSRules: [{
+            AllowedOrigins: ["*"],
+            AllowedMethods: ["PUT", "GET", "HEAD"],
+            AllowedHeaders: ["*"],
+            ExposeHeaders: ["ETag"],
+            MaxAgeSeconds: 3600,
+          }],
+        },
+      }));
+    } catch (error) {
+      console.error("[Storage CORS Error] 无法配置存储桶的跨域规则:", error);
     }
   }
 
