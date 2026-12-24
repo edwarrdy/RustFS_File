@@ -140,6 +140,9 @@ class FileService {
     const uuid = crypto.randomUUID();
     // 处理前端可能传来的字符串 'null'
     const pId = parentId === "null" || !parentId ? null : parentId;
+    if (pId && !this.findFolderByUuidStmt.get(pId)) {
+      throw new Error("PARENT_FOLDER_NOT_FOUND");
+    }
     this.createFolderStmt.run(uuid, displayName, pId);
     return { uuid, displayName, parentId: pId };
   }
@@ -161,6 +164,10 @@ class FileService {
 
   // --- 模式 A: 服务器中转 ---
   async uploadFileViaServer(fileObj, folderUuid = "root") {
+    const targetFolderUuid = folderUuid || "root";
+    if (targetFolderUuid !== "root" && !this.findFolderByUuidStmt.get(targetFolderUuid)) {
+      throw new Error("FOLDER_NOT_FOUND");
+    }
     const fileExtension = path.extname(fileObj.originalname);
     const uniqueKey = crypto.randomUUID() + fileExtension;
 
@@ -181,7 +188,7 @@ class FileService {
       mimetype: fileObj.mimetype,
       size: fileObj.size,
       bucket: BUCKET_NAME,
-      folderUuid: folderUuid || "root",
+      folderUuid: targetFolderUuid,
     });
 
     // 返回插入后的完整对象
@@ -308,14 +315,20 @@ class FileService {
 
   // --- 递归删除文件夹及其所有子文件夹和文件 ---
   async deleteFolder(uuid) {
+    const rootFolder = this.findFolderByUuidStmt.get(uuid);
+    if (!rootFolder) throw new Error("FOLDER_NOT_FOUND");
+
     // 1. 递归获取所有需要删除的文件和文件夹 UUID
-    const allFileKeys = [];
+    const allFileKeysByBucket = new Map();
     const allFolderUuids = [uuid];
 
     const collectRecursive = (currentUuid) => {
       // 获取当前文件夹下的文件
       const files = this.listFilesByFolderStmt.all(currentUuid);
-      files.forEach((f) => allFileKeys.push({ Key: f.uuidName }));
+      files.forEach((f) => {
+        if (!allFileKeysByBucket.has(f.bucket)) allFileKeysByBucket.set(f.bucket, []);
+        allFileKeysByBucket.get(f.bucket).push({ Key: f.uuidName });
+      });
 
       // 获取子文件夹
       const subFolders = this.listSubFoldersStmt.all(currentUuid);
@@ -328,17 +341,18 @@ class FileService {
     collectRecursive(uuid);
 
     // 2. 批量从 S3 删除物理文件
-    if (allFileKeys.length > 0) {
+    const totalFiles = [...allFileKeysByBucket.values()].reduce((sum, keys) => sum + keys.length, 0);
+    if (totalFiles > 0) {
       console.log(
-        `[Recursive Delete] 正在批量清理 S3 文件，共 ${allFileKeys.length} 个...`,
+        `[Recursive Delete] 正在批量清理 S3 文件，共 ${totalFiles} 个...`,
       );
       try {
-        await s3Client.send(
-          new DeleteObjectsCommand({
-            Bucket: BUCKET_NAME,
-            Delete: { Objects: allFileKeys },
-          }),
-        );
+        for (const [bucket, objects] of allFileKeysByBucket) {
+          await s3Client.send(new DeleteObjectsCommand({
+            Bucket: bucket,
+            Delete: { Objects: objects },
+          }));
+        }
       } catch (error) {
         console.error(`[Delete Error] S3 批量删除失败:`, error.message);
         throw new Error(`云端文件删除失败，操作已中止。`);
@@ -364,7 +378,7 @@ class FileService {
     console.log(`[Recursive Delete] 文件夹及其内容已彻底清除: ${uuid}`);
     return {
       uuid,
-      filesDeleted: allFileKeys.length,
+      filesDeleted: totalFiles,
       foldersDeleted: allFolderUuids.length,
     };
   }

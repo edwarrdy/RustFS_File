@@ -56,6 +56,9 @@ exports.createFolder = async (req, res) => {
     const folder = await fileService.createFolder(name, parentId);
     res.status(201).json(folder);
   } catch (error) {
+    if (error.message === "PARENT_FOLDER_NOT_FOUND") {
+      return res.status(404).json({ error: "父文件夹不存在" });
+    }
     res.status(500).json({ error: "创建文件夹失败" });
   }
 };
@@ -78,6 +81,9 @@ exports.removeFolder = async (req, res) => {
     const result = await fileService.deleteFolder(uuid);
     res.json({ message: "文件夹及其子内容已彻底删除", data: result });
   } catch (error) {
+    if (error.message === "FOLDER_NOT_FOUND") {
+      return res.status(404).json({ error: "文件夹不存在" });
+    }
     res.status(500).json({ error: error.message || "删除文件夹失败" });
   }
 };
@@ -91,6 +97,9 @@ exports.upload = async (req, res) => {
     const result = await fileService.uploadFileViaServer(req.file, folderUuid);
     res.status(201).json({ message: "上传成功", data: result });
   } catch (error) {
+    if (error.message === "FOLDER_NOT_FOUND") {
+      return res.status(404).json({ error: "目标文件夹不存在" });
+    }
     console.error(error);
     res.status(500).json({ error: "上传失败" });
   }
