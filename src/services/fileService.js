@@ -190,6 +190,10 @@ class FileService {
 
   // --- 模式 B: 预签名 ---
   async getPresignedUploadUrl(filename, mimetype, folderUuid = "root") {
+    const targetFolderUuid = folderUuid || "root";
+    if (targetFolderUuid !== "root" && !this.findFolderByUuidStmt.get(targetFolderUuid)) {
+      throw new Error("FOLDER_NOT_FOUND");
+    }
     const fileExtension = path.extname(filename);
     const uniqueKey = crypto.randomUUID() + fileExtension;
 
@@ -200,18 +204,22 @@ class FileService {
     });
 
     const url = await getSignedUrl(publicS3Client, command, { expiresIn: 600 });
-    return { uploadUrl: url, key: uniqueKey, folderUuid: folderUuid || "root" };
+    return { uploadUrl: url, key: uniqueKey, folderUuid: targetFolderUuid };
   }
 
   // 回调保存
   async saveFileMetadata(metadata) {
+    const folderUuid = metadata.folderUuid || "root";
+    if (folderUuid !== "root" && !this.findFolderByUuidStmt.get(folderUuid)) {
+      throw new Error("FOLDER_NOT_FOUND");
+    }
     const info = this.insertFileStmt.run({
       uuidName: metadata.key,
       originalName: metadata.originalName,
       mimetype: metadata.mimetype,
       size: metadata.size,
       bucket: BUCKET_NAME,
-      folderUuid: metadata.folderUuid || "root",
+      folderUuid,
     });
     return { id: info.lastInsertRowid, ...metadata };
   }

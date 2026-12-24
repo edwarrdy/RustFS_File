@@ -100,14 +100,17 @@ exports.upload = async (req, res) => {
 // 1. 前端请求上传地址
 exports.getUploadUrl = async (req, res) => {
   try {
-    const { filename, mimetype } = req.body;
+    const { filename, mimetype, folderUuid } = req.body;
     if (!filename || !mimetype)
       return res.status(400).json({ error: "需要 filename 和 mimetype" });
 
-    const data = await fileService.getPresignedUploadUrl(filename, mimetype);
+    const data = await fileService.getPresignedUploadUrl(filename, mimetype, folderUuid);
     res.json(data);
     // 前端拿到 url 后，直接 PUT file 到这个 url
   } catch (error) {
+    if (error.message === "FOLDER_NOT_FOUND") {
+      return res.status(404).json({ error: "目标文件夹不存在" });
+    }
     res.status(500).json({ error: "获取预签名失败" });
   }
 };
@@ -117,9 +120,22 @@ exports.uploadCallback = async (req, res) => {
   try {
     // key(uuid), originalName, mimetype, size
     // req.body 应包含: key, originalName, mimetype, size, folderUuid
-    const result = await fileService.saveFileMetadata(req.body);
+    const { key, originalName, mimetype, size, folderUuid } = req.body;
+    if (!key || !originalName || !mimetype || !Number.isFinite(Number(size))) {
+      return res.status(400).json({ error: "缺少有效的文件元数据" });
+    }
+    const result = await fileService.saveFileMetadata({
+      key,
+      originalName,
+      mimetype,
+      size: Number(size),
+      folderUuid,
+    });
     res.status(201).json({ message: "元数据保存成功", data: result });
   } catch (error) {
+    if (error.message === "FOLDER_NOT_FOUND") {
+      return res.status(404).json({ error: "目标文件夹不存在" });
+    }
     res.status(500).json({ error: "保存失败" });
   }
 };
